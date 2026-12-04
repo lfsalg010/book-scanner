@@ -102,7 +102,25 @@ function norm(raw){
   return s;
 }
 const looksCode=v=>/^(\d{8,14}|\d{9}[Xx])$/.test(String(v??'').trim().replace(/[\s-]/g,''));
+function codesIn(v){return (String(v??'').toUpperCase().replace(/[-\s.]/g,'').match(/\d{12,14}|\d{9}[\dX]|\d{8}/g)||[]).map(norm)}
 function parseRows(rows){
+  rows=rows.map(r=>(r||[]).map(c=>typeof c==='number'&&Number.isInteger(c)?String(c):c));
+  // header-aware: e.g. ISBN | Título | Autor | ...
+  const hi=rows.slice(0,5).findIndex(r=>r.some(c=>/^\s*(isbn|ean|barcode|c[oó]digo)/i.test(String(c??''))));
+  if(hi>=0){
+    const h=rows[hi].map(c=>String(c??'').trim().toLowerCase());
+    const ic=h.findIndex(c=>/^(isbn|ean|barcode|c[oó]digo)/.test(c)),tc=h.findIndex(c=>/^(t[ií]tulo|title|nombre|name)/.test(c)),ac=h.findIndex(c=>/^(autor|author)/.test(c));
+    let pc=-1,best=0;h.forEach((c,i)=>{if(/^(pkg|box|caja)/.test(c)){const n=rows.slice(hi+1).filter(r=>r[i]).length;if(n>best){best=n;pc=i}}});
+    const out=[];
+    for(const r of rows.slice(hi+1)){
+      if(!r.some(c=>String(c??'').trim()))continue;
+      const raw=String(r[ic]??'').trim(),codes=codesIn(raw);
+      let title=tc>=0?String(r[tc]??'').trim():'';if(ac>=0&&r[ac])title+=(title?' — ':'')+String(r[ac]).trim();
+      if(!title)title=r.filter((c,i)=>i!==ic&&String(c??'').length<120).join(' — ');
+      out.push({code:codes[0]||'',codes,raw,title,note:pc>=0?String(r[pc]??'').trim():''});
+    }
+    return out;
+  }
   const items=[];
   for(const r of rows){
     const cells=r.map(c=>String(c??'').trim()).filter(Boolean);if(!cells.length)continue;
@@ -128,7 +146,7 @@ $('cNo').onclick=()=>{pending=null;$('confirm').style.display='none'};
 $('file').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   try{
-    if(/\.xlsx?$/i.test(f.name)){const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});askLoad(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false})),'file')}
+    if(/\.xlsx?$/i.test(f.name)){const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});askLoad(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})),'file')}
     else askLoad(parseRows(textRows(await f.text())),'file');
   }catch(err){$('loaded').textContent='Could not read file: '+err.message}
 };
@@ -148,7 +166,7 @@ function record(raw,manualIdx){
   const code=manualIdx!=null?S.items[manualIdx].code:norm(raw);
   if(manualIdx==null&&code.length<8){say('Not a valid barcode: '+raw,'warn');beep(false);return}
   const taken=new Set(S.scans.filter(s=>s.idx!=null).map(s=>s.idx));
-  const idxs=manualIdx!=null?[manualIdx]:S.items.map((it,i)=>it.code===code?i:-1).filter(i=>i>=0);
+  const idxs=manualIdx!=null?[manualIdx]:S.items.map((it,i)=>(it.code===code||(it.codes||[]).includes(code))?i:-1).filter(i=>i>=0);
   if(idxs.length){
     const free=idxs.find(i=>!taken.has(i));
     if(free==null){const prev=S.scans.find(s=>s.idx===idxs[0]);say('Already scanned in '+bx(prev.box)+': '+(S.items[idxs[0]].title||code),'dup');beep(false);return}
@@ -224,7 +242,7 @@ function render(){
   if(!r.length){$('list').innerHTML='<li class="muted">'+(tab==='miss'?'Nothing missing 🎉':tab==='box'?'Nothing scanned into this box yet.':'Nothing here.')+'</li>';return}
   $('list').innerHTML=r.map(x=>{
     if(tab==='box'||tab==='extra'){const ex=x.idx==null;return '<li class="'+(ex?'x':'f')+'"><span>'+(ex?'✗ Not on list':esc(x.title||'(no title)'))+'<small class="c">'+esc(x.raw||x.code)+'</small></span><span class="row">'+(tab==='extra'?'<span class="tag">'+esc(bx(x.box))+'</span>':'')+'<button data-k="'+x.k+'">Remove</button></span></li>'}
-    return '<li class="'+(x.box!=null?'f':'')+'"><span>'+(x.box!=null?'✓ ':'')+esc(x.title||'(no title)')+'<small class="c">'+esc(x.raw||'no ISBN')+'</small></span><span class="row">'+(x.box!=null?'<span class="tag">'+esc(bx(x.box))+'</span><button data-k="'+x.k+'">Unmark</button>':'<button data-i="'+x.i+'">Found → '+esc(bx(S.cur))+'</button>')+'</span></li>'}).join('');
+    return '<li class="'+(x.box!=null?'f':'')+'"><span>'+(x.box!=null?'✓ ':'')+esc(x.title||'(no title)')+'<small class="c">'+esc(x.raw||'no ISBN')+(x.note?' · '+esc(x.note):'')+'</small></span><span class="row">'+(x.box!=null?'<span class="tag">'+esc(bx(x.box))+'</span><button data-k="'+x.k+'">Unmark</button>':'<button data-i="'+x.i+'">Found → '+esc(bx(S.cur))+'</button>')+'</span></li>'}).join('');
 }
 $('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k!=null){S.scans.splice(+b.dataset.k,1);save();render()}else if(b.dataset.i!=null)record('',+b.dataset.i)};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;for(const x of $('tabs').children)x.classList.toggle('on',x===b);render()};
