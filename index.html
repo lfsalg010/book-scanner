@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book Box Scanner</title>
+<style>
+/* VOICE plain utility. IDEA packing clipboard. PICTURE live camera + box bar. COLOUR white/ink, green ok, orange not-on-list. TYPE system. LAYOUT one column. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#aaa);--line:light-dark(#ddd,#333);--card:light-dark(#f4f4f4,#1c1c1c);--ok:#1f8a3b;--warn:#d9480f;--dup:#5c6bc0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:12px}
+h1{font-size:20px;margin:4px 0 10px}h2{font-size:17px;margin:0 0 6px}
+button,.btn,select{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.big{background:var(--ink);color:var(--bg);border:0;font-weight:600}
+input[type=text],textarea{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.box{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--mut);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>Book box scanner</h1>
+
+<style>
+#boxbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:10px}
+#boxbar select{flex:1;font-weight:700}
+#cur{font-size:22px;font-weight:800}
+</style>
+<div id="boxbar">
+  <div class="row"><span class="muted">Scanning into:</span><select id="boxSel"></select><button id="newBox" class="big">+ New box</button></div>
+</div>
+
+<style>
+#camWrap{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:none;margin-bottom:10px}
+#video{width:100%;height:100%;object-fit:cover;display:block}
+#aim{position:absolute;left:10%;right:10%;top:38%;height:24%;border:3px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.25)}
+#msg{border-radius:12px;padding:14px;font-size:18px;font-weight:700;margin-bottom:10px;background:var(--card);min-height:56px}
+#msg.ok{background:var(--ok);color:#fff}#msg.warn{background:var(--warn);color:#fff}#msg.dup{background:var(--dup);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+.stat{background:var(--card);border-radius:10px;padding:8px 4px;text-align:center;font-size:13px}.stat b{display:block;font-size:22px}
+</style>
+<section class="box">
+  <div id="msg">Load your list (bottom), then start the camera.</div>
+  <div id="camWrap"><video id="video" playsinline muted></video><div id="aim"></div></div>
+  <div class="row">
+    <button id="camBtn" class="big" style="flex:1">▶ Start camera scanner</button>
+    <label class="btn" title="Fallback: take a photo">📷 Photo<input id="photo" type="file" accept="image/*" capture="environment" hidden></label>
+  </div>
+  <form id="manual" class="row" style="margin-top:8px">
+    <input type="text" id="code" inputmode="numeric" autocomplete="off" placeholder="Type ISBN or Bluetooth scanner + Enter" style="flex:1">
+    <button>Add</button>
+  </form>
+  <div class="stats">
+    <div class="stat"><b id="nBox">0</b>This box</div>
+    <div class="stat"><b id="nFound">0</b>Found</div>
+    <div class="stat"><b id="nMiss">0</b>Missing</div>
+    <div class="stat"><b id="nExtra">0</b>Not on list</div>
+  </div>
+  <div class="row"><button id="undo">Undo last scan</button><span class="muted" id="last"></span></div>
+</section>
+
+<style>.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.tabs button.on{background:var(--ink);color:var(--bg)}
+ul.l{list-style:none;padding:0;margin:0}ul.l li{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+ul.l .c{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--mut);white-space:nowrap}
+ul.l li.f{color:var(--ok)}ul.l li.x{color:var(--warn)}ul.l small{display:block}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--card);white-space:nowrap;color:var(--ink)}
+ul.l button{min-height:36px;padding:4px 10px;font-size:14px}</style>
+<section class="box">
+  <div class="tabs" id="tabs">
+    <button data-t="box" class="on">This box</button><button data-t="miss">Missing</button><button data-t="extra">Not on list</button><button data-t="found">Found</button><button data-t="all">Full list</button>
+  </div>
+  <input type="text" id="q" placeholder="Search title or ISBN" style="margin-bottom:8px">
+  <ul class="l" id="list"></ul>
+  <div class="row" style="margin-top:10px"><button id="copy">Copy this view (CSV)</button><button id="copyAll">Copy full report</button><span class="muted" id="copied"></span></div>
+</section>
+
+<section class="box">
+  <h2>Your book list</h2>
+  <p class="muted">Upload CSV, Excel or text, or paste. Any column with an ISBN is used; the other columns become the title. ISBN-10 and ISBN-13 both match.</p>
+  <div class="row"><label class="btn">Upload file<input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls" hidden></label>
+  <button id="clearScans">Reset scans</button><button id="clearAll">Clear everything</button></div>
+  <textarea id="paste" rows="4" style="margin-top:10px" placeholder="9780143127550, Everything I Never Told You&#10;0451524934 1984"></textarea>
+  <div class="row" style="margin-top:8px"><button id="usePaste">Use pasted list</button><span class="muted" id="loaded"></span></div>
+  <div id="confirm" class="row" style="margin-top:8px;display:none"><span id="cText"></span><button id="cYes">Yes</button><button id="cNo">Cancel</button></div>
+</section>
+<p class="muted">Saved in this browser on this device. Use "Copy full report" to keep results.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const blank=()=>({items:[],boxes:['Box 1'],cur:0,scans:[]});
+let S=blank();
+try{const v=JSON.parse(localStorage.getItem('bookbox')||'null');if(v&&v.scans&&v.boxes)S=v}catch(e){}
+const save=()=>{try{localStorage.setItem('bookbox',JSON.stringify(S))}catch(e){}};
+let tab='box';
+
+function norm(raw){
+  let s=String(raw||'').toUpperCase().replace(/[^0-9X]/g,'');
+  if(s.length===10&&/^\d{9}[\dX]$/.test(s)){const b='978'+s.slice(0,9);let t=0;for(let i=0;i<12;i++)t+=(+b[i])*(i%2?3:1);s=b+((10-t%10)%10)}
+  return s;
+}
+const looksCode=v=>/^(\d{8,14}|\d{9}[Xx])$/.test(String(v??'').trim().replace(/[\s-]/g,''));
+function parseRows(rows){
+  const items=[];
+  for(const r of rows){
+    const cells=r.map(c=>String(c??'').trim()).filter(Boolean);if(!cells.length)continue;
+    const ci=cells.findIndex(looksCode);
+    if(ci<0&&cells.length===1){const m=cells[0].match(/(97[89][\d-]{10,14}|\d{9}[\dXx]|\d{12,13})/);if(m){items.push({code:norm(m[0]),raw:m[0],title:cells[0].replace(m[0],'').replace(/^[\s,;:-]+|[\s,;:-]+$/g,'')});continue}}
+    if(ci<0){items.push({code:'',raw:'',title:cells.join(' — ')});continue}
+    items.push({code:norm(cells[ci]),raw:cells[ci],title:cells.filter((_,i)=>i!==ci).join(' — ')});
+  }
+  if(items.length>1&&!items[0].code&&items.slice(1).some(i=>i.code))items.shift();
+  return items;
+}
+function textRows(t){return t.split(/\r?\n/).map(l=>{if(l.includes('\t'))return l.split('\t');if(l.includes(','))return l.split(',');if(l.includes(';'))return l.split(';');const m=l.match(/^\s*([\dXx-]{10,17})\s+(.*)$/);return m?[m[1],m[2]]:[l]})}
+
+let pending=null;
+function askLoad(items,src){
+  if(!items.length){$('loaded').textContent='No books found in that '+src+'.';return}
+  if(S.scans.length){pending=items;$('cText').textContent='Replace list and erase '+S.scans.length+' scans?';$('confirm').style.display='flex';return}
+  load(items);
+}
+function load(items){S=blank();S.items=items;save();$('loaded').textContent='Loaded '+items.length+' books ('+items.filter(i=>!i.code).length+' without ISBN).';say('List loaded: '+items.length+' books. Start the camera.','');render()}
+$('cYes').onclick=()=>{if(pending)load(pending);pending=null;$('confirm').style.display='none'};
+$('cNo').onclick=()=>{pending=null;$('confirm').style.display='none'};
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';
+  try{
+    if(/\.xlsx?$/i.test(f.name)){const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});askLoad(parseRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false})),'file')}
+    else askLoad(parseRows(textRows(await f.text())),'file');
+  }catch(err){$('loaded').textContent='Could not read file: '+err.message}
+};
+$('usePaste').onclick=()=>askLoad(parseRows(textRows($('paste').value)),'text');
+
+// boxes
+function renderBoxes(){$('boxSel').innerHTML=S.boxes.map((b,i)=>'<option value="'+i+'"'+(i===S.cur?' selected':'')+'>'+esc(b)+' ('+S.scans.filter(s=>s.box===i).length+')</option>').join('')}
+$('boxSel').onchange=e=>{S.cur=+e.target.value;save();say('Now scanning into '+S.boxes[S.cur],'');render()};
+$('newBox').onclick=()=>{S.boxes.push('Box '+(S.boxes.length+1));S.cur=S.boxes.length-1;save();say('Started '+S.boxes[S.cur]+'. Scans go here now.','ok');render()};
+
+let ac;function beep(ok){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=ok?880:220;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(ok?.12:.35))}catch(e){}try{navigator.vibrate&&navigator.vibrate(ok?60:[80,60,80])}catch(e){}}
+function say(t,c){const m=$('msg');m.textContent=t;m.className=c}
+const bx=i=>S.boxes[i]||'?';
+
+function record(raw,manualIdx){
+  if(!S.items.length){say('Load your book list first (bottom of page).','warn');return}
+  const code=manualIdx!=null?S.items[manualIdx].code:norm(raw);
+  if(manualIdx==null&&code.length<8){say('Not a valid barcode: '+raw,'warn');beep(false);return}
+  const taken=new Set(S.scans.filter(s=>s.idx!=null).map(s=>s.idx));
+  const idxs=manualIdx!=null?[manualIdx]:S.items.map((it,i)=>it.code===code?i:-1).filter(i=>i>=0);
+  if(idxs.length){
+    const free=idxs.find(i=>!taken.has(i));
+    if(free==null){const prev=S.scans.find(s=>s.idx===idxs[0]);say('Already scanned in '+bx(prev.box)+': '+(S.items[idxs[0]].title||code),'dup');beep(false);return}
+    S.scans.push({code,idx:free,box:S.cur,t:Date.now()});say('✓ '+bx(S.cur)+': '+(S.items[free].title||code),'ok');beep(true);
+  }else{
+    S.scans.push({code,idx:null,box:S.cur,t:Date.now()});const n=S.scans.filter(s=>s.idx==null&&s.code===code).length;
+    say('✗ NOT on list → '+bx(S.cur)+': '+code+(n>1?' ('+n+'×)':''),'warn');beep(false);
+  }
+  $('last').textContent='Last: '+code;save();render();
+}
+$('undo').onclick=()=>{const l=S.scans.pop();if(!l){say('Nothing to undo.','');return}say('Removed '+l.code+' from '+bx(l.box),'');save();render()};
+$('manual').onsubmit=e=>{e.preventDefault();const v=$('code').value.trim();if(v)record(v);$('code').value='';$('code').focus()};
+
+// live camera
+const FMT=()=>[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128];
+let running=false,reader=null,stream=null,timer=null,lastCode='',lastAt=0;
+function onDetect(txt){const now=Date.now();if(txt===lastCode&&now-lastAt<3000)return;lastCode=txt;lastAt=now;record(txt)}
+async function startCam(){
+  try{
+    try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+    const v=$('video');$('camWrap').style.display='block';
+    const cons={video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false};
+    let native=null;
+    if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();if(f.includes('ean_13'))native=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']})}catch(e){}}
+    if(native){
+      stream=await navigator.mediaDevices.getUserMedia(cons);v.srcObject=stream;await v.play();
+      timer=setInterval(async()=>{if(v.readyState<2)return;try{const r=await native.detect(v);if(r.length)onDetect(r[0].rawValue)}catch(e){}},200);
+    }else{
+      const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,FMT());
+      reader=new ZXing.BrowserMultiFormatReader(hints,150);
+      await reader.decodeFromConstraints(cons,v,(res)=>{if(res)onDetect(res.getText())});
+    }
+    running=true;$('camBtn').textContent='■ Stop camera';say('Camera on — point at a barcode inside the box. Scanning into '+bx(S.cur)+'.','');
+  }catch(err){
+    stopCam();
+    say(err&&err.name==='NotAllowedError'?'Camera blocked. Allow camera access for this site (or open the page in Safari/Chrome directly, not inside another app).':'Camera could not start: '+(err.message||err),'warn');
+  }
+}
+function stopCam(){running=false;if(timer)clearInterval(timer);timer=null;try{reader&&reader.reset()}catch(e){}reader=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('camWrap').style.display='none';$('camBtn').textContent='▶ Start camera scanner'}
+$('camBtn').onclick=()=>running?stopCam():startCam();
+
+// photo fallback
+async function decodeImage(file){
+  const img=await createImageBitmap(file);
+  const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,FMT());hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+  const rd=new ZXing.MultiFormatReader();rd.setHints(hints);
+  for(const max of [1600,1000,2400])for(const rot of [0,90]){
+    const sc=Math.min(1,max/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc);
+    const c=document.createElement('canvas');c.width=rot?h:w;c.height=rot?w:h;const g=c.getContext('2d');if(rot){g.translate(h,0);g.rotate(Math.PI/2)}g.drawImage(img,0,0,w,h);
+    try{return rd.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){}
+  }
+  return null;
+}
+$('photo').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;say('Reading barcode…','');try{const c=await decodeImage(f);c?record(c):(say('No barcode found in photo. Get closer and keep it sharp.','warn'),beep(false))}catch(err){say('Could not read photo: '+err.message,'warn')}};
+
+// views
+function itemRows(){const by=new Map();S.scans.forEach((s,k)=>{if(s.idx!=null)by.set(s.idx,{box:s.box,k})});return S.items.map((it,i)=>({...it,i,box:by.has(i)?by.get(i).box:null,k:by.has(i)?by.get(i).k:null}))}
+function extraRows(){return S.scans.map((s,k)=>({...s,k})).filter(s=>s.idx==null)}
+function rowsFor(t){
+  const q=$('q').value.trim().toLowerCase(),qn=norm(q);
+  const m=s=>!q||(s.title||'').toLowerCase().includes(q)||(qn&&(s.code||'').includes(qn));
+  if(t==='extra')return extraRows().filter(m);
+  if(t==='box')return S.scans.map((s,k)=>({...s,k,title:s.idx!=null?S.items[s.idx].title:'',raw:s.idx!=null?S.items[s.idx].raw:s.code})).filter(s=>s.box===S.cur&&m(s)).reverse();
+  return itemRows().filter(it=>(t==='all'||(t==='found'?it.box!=null:it.box==null))&&m(it));
+}
+function render(){
+  renderBoxes();
+  const ir=itemRows(),found=ir.filter(i=>i.box!=null).length;
+  $('nBox').textContent=S.scans.filter(s=>s.box===S.cur).length;$('nFound').textContent=found;$('nMiss').textContent=S.items.length-found;$('nExtra').textContent=extraRows().length;
+  $('tabs').querySelector('[data-t=box]').textContent=bx(S.cur);
+  if(!S.items.length){$('list').innerHTML='<li class="muted">No list loaded yet.</li>';return}
+  const r=rowsFor(tab);
+  if(!r.length){$('list').innerHTML='<li class="muted">'+(tab==='miss'?'Nothing missing 🎉':tab==='box'?'Nothing scanned into this box yet.':'Nothing here.')+'</li>';return}
+  $('list').innerHTML=r.map(x=>{
+    if(tab==='box'||tab==='extra'){const ex=x.idx==null;return '<li class="'+(ex?'x':'f')+'"><span>'+(ex?'✗ Not on list':esc(x.title||'(no title)'))+'<small class="c">'+esc(x.raw||x.code)+'</small></span><span class="row">'+(tab==='extra'?'<span class="tag">'+esc(bx(x.box))+'</span>':'')+'<button data-k="'+x.k+'">Remove</button></span></li>'}
+    return '<li class="'+(x.box!=null?'f':'')+'"><span>'+(x.box!=null?'✓ ':'')+esc(x.title||'(no title)')+'<small class="c">'+esc(x.raw||'no ISBN')+'</small></span><span class="row">'+(x.box!=null?'<span class="tag">'+esc(bx(x.box))+'</span><button data-k="'+x.k+'">Unmark</button>':'<button data-i="'+x.i+'">Found → '+esc(bx(S.cur))+'</button>')+'</span></li>'}).join('');
+}
+$('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k!=null){S.scans.splice(+b.dataset.k,1);save();render()}else if(b.dataset.i!=null)record('',+b.dataset.i)};
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;for(const x of $('tabs').children)x.classList.toggle('on',x===b);render()};
+$('q').oninput=render;
+const qq=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+async function copyText(csv,n){try{await navigator.clipboard.writeText(csv);$('copied').textContent='Copied '+n+' rows.'}catch(e){$('paste').value=csv;$('copied').textContent='Copy blocked — CSV is in the box below.'}}
+$('copy').onclick=()=>{const r=rowsFor(tab);copyText('isbn,title,status,box\n'+r.map(x=>{const ex=(tab==='box'||tab==='extra')&&x.idx==null;return qq(x.raw||x.code)+','+qq(ex?'':x.title)+','+(ex?'not on list':x.box!=null?'found':'missing')+','+qq(x.box!=null?bx(x.box):'')}).join('\n'),r.length)};
+$('copyAll').onclick=()=>{const a=itemRows().map(x=>qq(x.raw)+','+qq(x.title)+','+(x.box!=null?'found':'missing')+','+qq(x.box!=null?bx(x.box):''));const b=extraRows().map(x=>qq(x.code)+',"",not on list,'+qq(bx(x.box)));copyText('isbn,title,status,box\n'+a.concat(b).join('\n'),a.length+b.length)};
+let armed='';
+function confirmBtn(id,label,fn){$(id).onclick=()=>{if(armed!==id){armed=id;$(id).textContent='Tap again to confirm';setTimeout(()=>{if(armed===id){armed='';$(id).textContent=label}},3000);return}armed='';$(id).textContent=label;fn()}}
+confirmBtn('clearScans','Reset scans',()=>{S.scans=[];S.boxes=['Box 1'];S.cur=0;save();say('Scans and boxes reset.','');render()});
+confirmBtn('clearAll','Clear everything',()=>{stopCam();S=blank();save();$('loaded').textContent='';say('Load your list, then start the camera.','');render()});
+if(S.items.length)$('loaded').textContent=S.items.length+' books loaded.';
+render();
+}
+</script>
+</body></html>
